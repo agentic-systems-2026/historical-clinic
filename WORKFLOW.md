@@ -1,6 +1,6 @@
 # Historical clinic: instructions for a coding agent
 
-Write one file, `historical_clinic.py`, in the top level of this repository. It is the minimal glue for the workflow in `docs/wire_diagram.png`: it routes a patient's question to an answer written in the voice of a historical physician and verified in advance, then saves a de-identified audit log.
+Write one file, `historical_clinic.py`, in the top level of this repository. It is the minimal glue for the workflow in the wire diagram in `README.md` (under "How it works"): it routes a patient's question to an answer written in the voice of a historical physician and verified in advance, then saves a de-identified audit log.
 
 ## Rules
 
