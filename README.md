@@ -8,7 +8,61 @@ An agentic workflow that routes a patient's question to a pre-written answer in 
 
 ## How it works
 
-![Workflow wire diagram](docs/wire_diagram.png)
+```mermaid
+flowchart TB
+    patient_in(["Patient"]):::person
+    verified_themes[("verified_themes.json")]:::data
+    verified_responses[("verified_responses.json")]:::data
+    patient_out(["Patient"]):::person
+    audit_log[/"Audit log (HTML file)"/]:::data
+    conversation_log[/"Conversation log, recorded by the glue during the session"/]:::data
+
+    score_themes["<i>Atomic protocol</i><br/><b>Score themes</b><br/>Sentence-BERT (all-MiniLM-L6-v2): cosine similarity of the query to each theme"]:::atomic
+    select_theme["<i>Disposable component</i><br/><b>Select theme</b><br/>Returns the highest-scoring theme the patient hasn't rejected"]:::disposable
+    explain_theme["<i>Disposable component</i><br/><b>Explain theme</b><br/>LLM writes a 2–3 sentence rationale for the selected theme"]:::disposable
+    score_queries["<i>Atomic protocol</i><br/><b>Score queries</b><br/>Sentence-BERT (all-MiniLM-L6-v2): cosine similarity of the query to each verified query"]:::atomic
+    select_query["<i>Disposable component</i><br/><b>Select query</b><br/>Returns the highest-scoring query the patient hasn't rejected"]:::disposable
+    explain_query["<i>Disposable component</i><br/><b>Explain query</b><br/>LLM writes a 2–3 sentence rationale for the selected query"]:::disposable
+    look_up_answer["<i>Disposable component</i><br/><b>Look up answer</b><br/>Exact match against the verified responses; fallback message if no match"]:::disposable
+    deidentify["<i>Atomic protocol</i><br/><b>De-identify</b><br/>Microsoft Presidio redacts identifiers from free text"]:::atomic
+    export_audit_log["<i>Disposable component</i><br/><b>Export audit log</b><br/>Renders the redacted log as an HTML transcript"]:::disposable
+    theme_choice{"Patient replies<br/>1, 0 or N"}:::decision
+    query_choice{"Patient replies<br/>1, 0 or N"}:::decision
+
+    patient_in -- "patient query (str)" --> score_themes
+    verified_themes -- "theme names (list[str])" --> score_themes
+    score_themes -- "similarity scores" --> select_theme
+    select_theme -- "selected theme (str)" --> explain_theme
+    select_theme -- "None · no themes left" --> look_up_answer
+    explain_theme -- "rationale (str)" --> theme_choice
+    theme_choice -- "0 · rejected theme (str)" --> select_theme
+    theme_choice -- "N · rephrased query (str)" --> score_themes
+    theme_choice -- "1 · confirmed theme (str)" --> score_queries
+
+    verified_themes -- "verified queries (list[str])" --> score_queries
+    score_queries -- "similarity scores" --> select_query
+    select_query -- "selected query (str)" --> explain_query
+    select_query -- "None · no queries left" --> look_up_answer
+    explain_query -- "rationale (str)" --> query_choice
+    query_choice -- "0 · rejected query (str)" --> select_query
+    query_choice -- "N · rephrased query (str), theme kept" --> score_queries
+    query_choice -- "1 · confirmed query (str)" --> look_up_answer
+
+    verified_responses -- "verified responses (list[dict])" --> look_up_answer
+    look_up_answer -- "response to patient (str)" --> patient_out
+    look_up_answer -. "then, at the end of the session" .-> conversation_log
+    conversation_log -- "conversation log (list[(speaker, text)])" --> deidentify
+    deidentify -- "redacted log" --> export_audit_log
+    export_audit_log -- "audit log (HTML file)" --> audit_log
+
+    classDef atomic fill:#1F3A5F,stroke:#1F3A5F,color:#FFFFFF
+    classDef disposable fill:#DCE9F5,stroke:#5B9BD5,color:#1F3A5F
+    classDef untyped fill:#FFFFFF,stroke:#6B7280,color:#1F2937
+    classDef data fill:#F3F4F6,stroke:#6B7280,color:#1F2937
+    classDef person fill:#FFFFFF,stroke:#1F3A5F,color:#1F3A5F
+    classDef decision fill:#FFFFFF,stroke:#1F3A5F,color:#1F3A5F
+    classDef stop fill:#FDECEC,stroke:#B42318,color:#7A271A
+```
 
 The patient types a question. The workflow scores it against ten themes and offers the closest one, with a short AI-written explanation. The patient confirms (`1`), rejects (`0`, to see the next theme), or rephrases (`N`). The same loop then picks a verified question within the confirmed theme. Its stored answer is shown to the patient, and the whole conversation is de-identified and saved as an HTML audit log.
 
